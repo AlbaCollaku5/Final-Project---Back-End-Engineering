@@ -1,4 +1,4 @@
-# Expose Users for direct import from models
-from .model import Users
+# Expose User for direct import from models
+from .users import User
 # Expose Base for direct import from models
-from database import Base
+from database.db_manager import Base

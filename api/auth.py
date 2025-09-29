@@ -1,32 +1,51 @@
-from datetime import datetime, timedelta, timezone
-from typing import Optional
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from pydantic import BaseModel, Field
-from models import Users
-#from passlib.context import CryptContext
-#from jose import jwt, JWTError
-#from database import init_db, get_user, create_user
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from database.db_manager import SessionLocal
+from models.users import User
+from schemas.user import UserCreate, UserResponse
+from services.auth_services import (
+    get_password_hash,
+    verify_password,
+    create_access_token,
+)
+from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.security import OAuth2PasswordBearer
 
 router = APIRouter()
 
-class CreateUserRequest(BaseModel):
-    username: str = Field(..., min_length=3, max_length=20)
-    email: str
-    first_name: str 
-    last_name: str
-    hashed_password: str = Field(..., min_length=6)
-    role: str
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
-@router.post("/auth/", status_code=201, response_model=CreateUserRequest)
-def create_user(create_user_request: CreateUserRequest):
-    create_user_models = Users(
-        email = create_user_request.email,
-        username = create_user_request.username,
-        first_name = create_user_request.first_name,
-        last_name = create_user_request.last_name,
-        role = create_user_request.role,
-        hashed_password = create_user_request.hashed_password,
-        is_active = True
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+@router.post("/register", response_model=UserResponse)
+def register(user: UserCreate, db: Session = Depends(get_db)):
+    existing_user = (
+        db.query(User).filter((User.username == user.username) | (User.email == user.email)).first()
     )
-    return create_user_models
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Username or email already registered")
+
+    hashed_password = get_password_hash(user.password)
+    db_user = User(username=user.username, email=user.email, hashed_password=hashed_password)
+    db.add(db_user)
+    db.commit()
+    db.refresh(db_user)
+    return db_user
+
+
+@router.post("/login")
+def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.username == form_data.username).first()
+    if not user or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(status_code=401, detail="Incorrect username or password")
+
+    token = create_access_token({"sub": user.username})
+    return {"access_token": token, "token_type": "bearer"}
+

@@ -2,12 +2,12 @@
 from fastapi import FastAPI, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 import models
-from models import Users  # Explicit import
+from models import User  # Explicit import
 from typing import Annotated
 from sqlalchemy.orm import Session
 from starlette import status
-from database import engine, SessionLocal
-from api import auth
+from database.db_manager import engine, SessionLocal
+from api import auth, documents
 
 
 app = FastAPI()
@@ -15,6 +15,7 @@ app = FastAPI()
 models.Base.metadata.create_all(bind=engine)
 
 app.include_router(auth.router)
+app.include_router(documents.router)
 
 def get_db():
     db = SessionLocal()
